@@ -1,0 +1,52 @@
+name: CI – Tests
+
+# ── Mediation-specific values ──────────────────────────────────────────────
+# When adding a new mediation adapter repo, copy this file and update only
+# the env block below. All other steps are mediation-agnostic.
+env:
+  PACKAGE_NAME: VelocityAdsMaxAdapter
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Versions · Meta files · Pack
+    # Public repository: GitHub-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check versions agree
+        run: python3 scripts/check-versions.py
+
+      - name: Check .meta files
+        run: scripts/pack-unitypackage.sh --check
+
+      - name: Pack .unitypackage
+        run: |
+          set -euo pipefail
+          scripts/pack-unitypackage.sh "build/${PACKAGE_NAME}.unitypackage"
+          tar -tzf "build/${PACKAGE_NAME}.unitypackage" | sort
+
+      - name: Upload .unitypackage
+        uses: actions/upload-artifact@v4
+        with:
+          name: unitypackage
+          path: build/*.unitypackage
+          retention-days: 7

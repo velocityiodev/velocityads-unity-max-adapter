@@ -1,0 +1,21 @@
+{
+  "name": "io.velocity.ads.max-adapter",
+  "version": "140000.0.0",
+  "displayName": "Velocity Ads MAX Adapter",
+  "description": "Adds the Velocity Ads custom network adapters for AppLovin MAX to Android and iOS builds. You keep using the AppLovin MAX Unity API.",
+  "unity": "6000.3",
+  "author": {
+    "name": "Velocity",
+    "url": "https://velocity.io"
+  },
+  "documentationUrl": "https://github.com/velocityiodev/velocityads-unity-max-adapter#readme",
+  "changelogUrl": "https://github.com/velocityiodev/velocityads-unity-max-adapter/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/velocityiodev/velocityads-unity-max-adapter/blob/main/LICENSE",
+  "keywords": [
+    "ads",
+    "applovin",
+    "max",
+    "mediation",
+    "velocity"
+  ]
+}

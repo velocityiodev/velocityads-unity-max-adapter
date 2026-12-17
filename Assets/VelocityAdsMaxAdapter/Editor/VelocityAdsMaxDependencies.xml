@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Native dependencies of the Velocity Ads MAX adapter, resolved by the
+  External Dependency Manager that the AppLovin MAX Unity plugin brings.
+  Android: Gradle template mode. iOS: Swift Package Manager.
+-->
+<dependencies>
+  <androidPackages>
+    <androidPackage spec="io.velocity:max-mediation:[0.14.0.0]">
+      <repositories>
+        <repository>https://repo.maven.apache.org/maven2</repository>
+      </repositories>
+    </androidPackage>
+  </androidPackages>
+  <remoteSwiftPackages>
+    <!-- iOS adapter 0.14.0.0. Swift Package Manager accepts 3 segments, so the tag is encoded. -->
+    <remoteSwiftPackage url="https://github.com/velocityiodev/velocityads-ios-max-adapter.git" version="140000.0.0">
+      <!-- Main: link into the app target only. "All" links the adapter into UnityFramework as well and duplicates its classes. -->
+      <swiftPackage name="VelocityAdsMaxAdapter" target="Main" />
+    </remoteSwiftPackage>
+  </remoteSwiftPackages>
+</dependencies>

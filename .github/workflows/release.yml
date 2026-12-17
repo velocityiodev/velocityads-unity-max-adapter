@@ -1,0 +1,282 @@
+name: Release
+
+# ── Mediation-specific values ──────────────────────────────────────────────
+# When adding a new mediation adapter repo, copy this file and update only
+# the env block below. All other steps are mediation-agnostic.
+env:
+  PACKAGE_NAME: VelocityAdsMaxAdapter
+  DISPLAY_NAME: Velocity Ads MAX Adapter for Unity
+  ANDROID_ARTIFACT_PATH: io/velocity/max-mediation
+  ANDROID_ARTIFACT_ID: max-mediation
+  IOS_ADAPTER_REPO: https://github.com/velocityiodev/velocityads-ios-max-adapter.git
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version to release — 4 segments, e.g. 0.14.0.0 (must match package.json, the dependencies file and the top CHANGELOG.md heading)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run: run all validation and packing but skip the tag and GitHub Release'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+
+  # ---------------------------------------------------------------------------
+  # Job 1: Validate
+  # ---------------------------------------------------------------------------
+  validate:
+    name: Validate release readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Validate version format (4 segments)
+        run: |
+          set -euo pipefail
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "❌ Invalid version format: '$VERSION'. Expected 4 segments, e.g. 0.14.0.0"
+            exit 1
+          fi
+          echo "✅ Version format valid: $VERSION"
+
+      - name: Enforce release branch
+        run: |
+          set -euo pipefail
+          EXPECTED_BRANCH="release/${VERSION}"
+          if [ "${GITHUB_REF_NAME}" != "$EXPECTED_BRANCH" ]; then
+            echo "❌ Releases must be dispatched from branch '$EXPECTED_BRANCH'. Got: '${GITHUB_REF_NAME}'"
+            exit 1
+          fi
+          echo "✅ Dispatch branch: $EXPECTED_BRANCH"
+
+      - name: Check versions agree
+        id: versions
+        run: python3 scripts/check-versions.py "$VERSION"
+
+      - name: Check the pinned native adapters are published
+        env:
+          ANDROID_VERSION: ${{ steps.versions.outputs.android_version }}
+          IOS_TAG: ${{ steps.versions.outputs.ios_tag }}
+        run: |
+          set -euo pipefail
+          POM="https://repo1.maven.org/maven2/${ANDROID_ARTIFACT_PATH}/${ANDROID_VERSION}/${ANDROID_ARTIFACT_ID}-${ANDROID_VERSION}.pom"
+          if ! curl -sfI "$POM" >/dev/null; then
+            echo "❌ Android adapter ${ANDROID_VERSION} is not on Maven Central: $POM"
+            exit 1
+          fi
+          echo "✅ Android adapter ${ANDROID_VERSION} is on Maven Central"
+          if ! git ls-remote --exit-code --tags "$IOS_ADAPTER_REPO" "refs/tags/${IOS_TAG}" >/dev/null; then
+            echo "❌ iOS adapter tag ${IOS_TAG} does not exist in ${IOS_ADAPTER_REPO}"
+            exit 1
+          fi
+          echo "✅ iOS adapter tag ${IOS_TAG} exists"
+
+      - name: Duplicate tag guard
+        run: |
+          set -euo pipefail
+          # Exact ref match. Exit code 2 means no such tag; anything else but 0 is an error.
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "❌ Tag $VERSION already exists on origin. Did you forget to bump the version?"
+            exit 1
+          elif [ "$rc" -ne 2 ]; then
+            echo "❌ Could not list tags on origin (git ls-remote exit $rc)"
+            exit 1
+          fi
+          echo "✅ Tag $VERSION does not yet exist"
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Pack the .unitypackage
+  # ---------------------------------------------------------------------------
+  package:
+    name: Pack .unitypackage
+    runs-on: ubuntu-latest
+    needs: validate
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Pack
+        run: |
+          set -euo pipefail
+          scripts/pack-unitypackage.sh "build/${PACKAGE_NAME}-${VERSION}.unitypackage"
+          tar -tzf "build/${PACKAGE_NAME}-${VERSION}.unitypackage" | sort
+
+      - name: Upload .unitypackage
+        uses: actions/upload-artifact@v4
+        with:
+          name: unitypackage
+          path: build/${{ env.PACKAGE_NAME }}-${{ inputs.version }}.unitypackage
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Tag and GitHub Release
+  # Skipped on dry runs. The Package Manager git URL installs from the tag;
+  # the .unitypackage is attached to the GitHub Release.
+  # ---------------------------------------------------------------------------
+  tag-and-release:
+    name: Tag and Release
+    runs-on: ubuntu-latest
+    needs: package
+    if: ${{ !inputs.dry_run }}
+    # Require a protected GitHub Environment with required reviewers configured
+    # in Settings → Environments → production-release before the first real publish.
+    environment: production-release
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Download .unitypackage
+        uses: actions/download-artifact@v4
+        with:
+          name: unitypackage
+          path: build
+
+      - name: Validate required secrets
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$GPG_PRIVATE_KEY" ]    && missing="$missing GPG_PRIVATE_KEY"
+          [ -z "$GPG_TAGGER_NAME" ]    && missing="$missing GPG_TAGGER_NAME"
+          [ -z "$GPG_TAGGER_EMAIL" ]   && missing="$missing GPG_TAGGER_EMAIL"
+          [ -z "$GPG_SIGNING_KEY_ID" ] && missing="$missing GPG_SIGNING_KEY_ID"
+          if [ -n "$missing" ]; then
+            echo "❌ Missing required secrets:$missing"
+            exit 1
+          fi
+          if [ -z "${GPG_PASSPHRASE:-}" ]; then
+            echo "⚠️ GPG_PASSPHRASE is empty — OK only if the signing key has no passphrase"
+          fi
+          echo "✅ All required secrets present"
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_TAGGER_NAME: ${{ secrets.GPG_TAGGER_NAME }}
+          GPG_TAGGER_EMAIL: ${{ secrets.GPG_TAGGER_EMAIL }}
+          GPG_SIGNING_KEY_ID: ${{ secrets.GPG_SIGNING_KEY_ID }}
+
+      - name: Import GPG key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          GNUPGHOME=$(mktemp -d)
+          chmod 700 "$GNUPGHOME"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "pinentry-mode loopback"  >> "$GNUPGHOME/gpg.conf"
+          echo "allow-loopback-pinentry" >> "$GNUPGHOME/gpg-agent.conf"
+          GNUPGHOME="$GNUPGHOME" gpgconf --kill gpg-agent
+          echo "$GPG_PRIVATE_KEY" | GNUPGHOME="$GNUPGHOME" gpg --batch \
+            --passphrase "${GPG_PASSPHRASE:-}" --import
+
+      - name: Create and push tag
+        env:
+          GPG_TAGGER_NAME: ${{ secrets.GPG_TAGGER_NAME }}
+          GPG_TAGGER_EMAIL: ${{ secrets.GPG_TAGGER_EMAIL }}
+          GPG_SIGNING_KEY_ID: ${{ secrets.GPG_SIGNING_KEY_ID }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          # Wrap gpg so every git-invoked gpg call passes the passphrase non-interactively.
+          GPG_WRAPPER=$(mktemp)
+          chmod +x "$GPG_WRAPPER"
+          printf '#!/bin/sh\nexec gpg --batch --yes --pinentry-mode loopback --passphrase "${GPG_PASSPHRASE:-}" "$@"\n' > "$GPG_WRAPPER"
+
+          git config user.name  "${GPG_TAGGER_NAME}"
+          git config user.email "${GPG_TAGGER_EMAIL}"
+          git config user.signingkey "${GPG_SIGNING_KEY_ID}"
+          git config gpg.program "$GPG_WRAPPER"
+          git config tag.gpgsign true
+
+          if git rev-parse "$VERSION" >/dev/null 2>&1; then
+            echo "⚠️ Tag $VERSION already exists — skipping"
+          else
+            git tag -s "$VERSION" -m "$VERSION"
+            git push origin "$VERSION"
+            echo "✅ Pushed tag $VERSION"
+          fi
+
+      - name: Extract CHANGELOG entry for this version
+        run: |
+          set -euo pipefail
+          awk "/^## \\[${VERSION}\\]/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md > /tmp/release-notes.md
+          if [ ! -s /tmp/release-notes.md ]; then
+            echo "Release $VERSION" > /tmp/release-notes.md
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO_URL="${{ github.server_url }}/${{ github.repository }}"
+          ASSET="build/${PACKAGE_NAME}-${VERSION}.unitypackage"
+          {
+            echo "## ${DISPLAY_NAME} ${VERSION}"
+            echo ""
+            echo "### Install"
+            echo ""
+            echo "Import the attached \`${PACKAGE_NAME}-${VERSION}.unitypackage\`, or add this git URL in the Package Manager:"
+            echo '```'
+            echo "${REPO_URL}.git?path=Assets/${PACKAGE_NAME}#${VERSION}"
+            echo '```'
+            echo ""
+            echo "### What's changed"
+            echo ""
+            cat /tmp/release-notes.md
+            echo ""
+            echo "### Links"
+            echo "- [README](${REPO_URL}/blob/${VERSION}/README.md)"
+            echo "- [CHANGELOG](${REPO_URL}/blob/${VERSION}/CHANGELOG.md)"
+          } > /tmp/gh-release-notes.md
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "⚠️ GitHub Release $VERSION already exists — uploading the asset only"
+            gh release upload "$VERSION" "$ASSET" --clobber
+          else
+            gh release create "$VERSION" "$ASSET" \
+              --title "${DISPLAY_NAME} ${VERSION}" \
+              --notes-file /tmp/gh-release-notes.md
+          fi
+
+      - name: Remove GPG key
+        if: always()
+        run: |
+          [ -n "${GNUPGHOME:-}" ] || exit 0
+          gpgconf --kill gpg-agent || true
+          rm -rf "$GNUPGHOME"
