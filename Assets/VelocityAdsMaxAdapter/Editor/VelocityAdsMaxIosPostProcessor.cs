@@ -37,8 +37,10 @@ namespace VelocityAds.MaxAdapter.Editor
             {
                 throw new BuildFailedException(LogPrefix +
                     "The Xcode project does not reference the Velocity Ads MAX adapter's Swift package, so MAX cannot " +
-                    "load Velocity ads. Turn on Swift Package Manager Integration in Assets > External Dependency Manager > " +
-                    "iOS Resolver > Settings, check the Console for dependency resolution errors, then build again.");
+                    "load Velocity ads. In Assets > External Dependency Manager > iOS Resolver > Settings, turn on Swift " +
+                    "Package Manager Integration and Podfile Generation (the resolver reads Swift packages only when " +
+                    "Podfile Generation is on or Cocoapods Integration is not None). Then check the Console for " +
+                    "dependency resolution errors and build again.");
             }
         }
 

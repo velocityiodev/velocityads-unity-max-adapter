@@ -65,7 +65,8 @@ The resolver adds `io.velocity:max-mediation` to the Gradle template. If the tem
 ### iOS setup
 
 1. Open **Assets > External Dependency Manager > iOS Resolver > Settings** and check that **Swift Package Manager Integration** is on.
-2. Build for iOS.
+2. In the same window, keep **Podfile Generation** on. The resolver reads Swift package dependencies only when Podfile Generation is on or **Cocoapods Integration** is not **None**, so with both off it adds no Swift packages, AppLovin's included. You can set Cocoapods Integration to **None**, since no pods are needed.
+3. Build for iOS.
 
 When you build for iOS, the package does the following:
 
@@ -101,7 +102,7 @@ The adapters forward the consent and do-not-sell values that you set through the
 | Symptom | Fix |
 |---|---|
 | The Android build stops with "mainTemplate.gradle does not declare io.velocity:max-mediation" | Turn on **Custom Main Gradle Template** (see Android setup), check that **Patch mainTemplate.gradle** is on in the Android Resolver settings, then run **Force Resolve**. |
-| The iOS build stops with "does not reference the Velocity Ads MAX adapter's Swift package" | Turn on **Swift Package Manager Integration**, then check the Console for resolver errors. |
+| The iOS build stops with "does not reference the Velocity Ads MAX adapter's Swift package" | Turn on **Swift Package Manager Integration** and **Podfile Generation** (see iOS setup), then check the Console for resolver errors. |
 | Unity warns about duplicate assets or GUIDs | The package is installed twice. Keep either `Assets/VelocityAdsMaxAdapter/` or the Package Manager entry, not both. |
 | The MAX Mediation Debugger does not list Velocity Ads | Check the adapter class names in the dashboard. On Android, check that `io.velocity:max-mediation` appears in `Assets/Plugins/Android/mainTemplate.gradle` after **Force Resolve**. |
 
