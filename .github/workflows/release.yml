@@ -92,8 +92,14 @@ jobs:
       - name: Duplicate tag guard
         run: |
           set -euo pipefail
-          if git ls-remote --tags origin | grep -q "refs/tags/${VERSION}$"; then
+          # Exact ref match. Exit code 2 means no such tag; anything else but 0 is an error.
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
             echo "❌ Tag $VERSION already exists on origin. Did you forget to bump the version?"
+            exit 1
+          elif [ "$rc" -ne 2 ]; then
+            echo "❌ Could not list tags on origin (git ls-remote exit $rc)"
             exit 1
           fi
           echo "✅ Tag $VERSION does not yet exist"
