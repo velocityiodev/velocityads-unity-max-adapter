@@ -32,19 +32,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # The release tooling can land before the first package version; skip the package checks until it exists.
+      - name: Find the package
+        id: package
+        run: |
+          if [ -f "Assets/${PACKAGE_NAME}/package.json" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Assets/${PACKAGE_NAME} does not exist yet, so the package checks are skipped."
+          fi
+
       - name: Check versions agree
+        if: steps.package.outputs.present == 'true'
         run: python3 scripts/check-versions.py
 
       - name: Check .meta files
+        if: steps.package.outputs.present == 'true'
         run: scripts/pack-unitypackage.sh --check
 
       - name: Pack .unitypackage
+        if: steps.package.outputs.present == 'true'
         run: |
           set -euo pipefail
           scripts/pack-unitypackage.sh "build/${PACKAGE_NAME}.unitypackage"
           tar -tzf "build/${PACKAGE_NAME}.unitypackage" | sort
 
       - name: Upload .unitypackage
+        if: steps.package.outputs.present == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: unitypackage
