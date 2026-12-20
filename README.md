@@ -16,7 +16,7 @@ This Unity package adds the Velocity Ads custom network adapters for AppLovin MA
 |---|---|
 | Unity | 6000.3 (Unity 6.3 LTS) or later |
 | AppLovin MAX Unity plugin | 9.7.1 or later, with its iOS SDK installed through Swift Package Manager |
-| External Dependency Manager | The version the MAX plugin includes (1.2.190 tested) |
+| External Dependency Manager | The version the MAX plugin includes (1.2.190 tested). If the project also uses the Google Mobile Ads plugin, Unity's `com.unity.external-dependency-manager` replaces it (2.2.0 tested) |
 | Android | API 25 (Unity 6.3's minimum), with **Custom Main Gradle Template** turned on |
 | iOS | iOS 15.0, and Xcode with Swift Package Manager |
 
@@ -68,6 +68,8 @@ The resolver adds `io.velocity:max-mediation` to the Gradle template. If the tem
 2. In the same window, keep **Podfile Generation** on. The resolver reads Swift package dependencies only when Podfile Generation is on or **Cocoapods Integration** is not **None**, so with both off it adds no Swift packages, AppLovin's included. You can set Cocoapods Integration to **None**, since no pods are needed.
 3. Build for iOS.
 
+If the project also uses the Google Mobile Ads plugin, Unity's External Dependency Manager takes over, and these settings move to **Edit > Project Settings > External Dependency Manager > iOS Resolver**. Installing Google Mobile Ads resets **Cocoapods Integration** and **Auto Install Cocoapod Tools in Editor** to their defaults, so set Cocoapods Integration back to **None** and turn auto install off.
+
 When you build for iOS, the package does the following:
 
 - It adds the Velocity Ads MAX adapter's Swift package to the app target, at the exact version that the Unity package pins.
@@ -103,6 +105,7 @@ The adapters forward the consent and do-not-sell values that you set through the
 |---|---|
 | The Android build stops with "mainTemplate.gradle does not declare io.velocity:max-mediation" | Turn on **Custom Main Gradle Template** (see Android setup), check that **Patch mainTemplate.gradle** is on in the Android Resolver settings, then run **Force Resolve**. |
 | The iOS build stops with "does not reference the Velocity Ads MAX adapter's Swift package" | Turn on **Swift Package Manager Integration** and **Podfile Generation** (see iOS setup), then check the Console for resolver errors. |
+| The iOS build logs "Failed to install CocoaPods for the current user" or a `pod install` error, after adding Google Mobile Ads to the project | Installing Google Mobile Ads reset the iOS Resolver settings. Set **Cocoapods Integration** back to **None** and turn off **Auto Install Cocoapod Tools in Editor** (see iOS setup). |
 | Unity warns about duplicate assets or GUIDs | The package is installed twice. Keep either `Assets/VelocityAdsMaxAdapter/` or the Package Manager entry, not both. |
 | The MAX Mediation Debugger does not list Velocity Ads | Check the adapter class names in the dashboard. On Android, check that `io.velocity:max-mediation` appears in `Assets/Plugins/Android/mainTemplate.gradle` after **Force Resolve**. |
 
