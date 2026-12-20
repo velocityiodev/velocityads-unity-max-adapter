@@ -97,4 +97,4 @@ There are no Unity builds in CI. Before a release, build a project that has the 
 
 ## Changelog convention
 
-Follow [Keep a Changelog](https://keepachangelog.com). Use `### Added`, `### Changed`, `### Fixed`, `### Breaking Changes`. Write for publishers.
+Follow [Keep a Changelog](https://keepachangelog.com). Use `### Added`, `### Changed`, `### Fixed`, `### Breaking Changes`. Write for publishers. While a version is in progress its heading is `## [<version>] - Unreleased`; the release workflow runs `scripts/check-versions.py --release`, which requires `## [<version>] - YYYY-MM-DD` and entry text, so date the heading in the last commit before releasing.
