@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the .unitypackage from the committed files and their .meta files. No Unity install needed.
+# Builds the .unitypackage from the files in the package folder and their .meta files. No Unity install
+# needed. Like Unity, it skips hidden files (.DS_Store) and names ending in ~ (Samples~, Documentation~).
 #
 #   scripts/pack-unitypackage.sh <output.unitypackage>   pack
 #   scripts/pack-unitypackage.sh --check                 only check the .meta files
@@ -10,8 +11,11 @@
 #   <guid>/pathname    the path the asset is imported to
 set -euo pipefail
 
-PACKAGE_DIR="Assets/VelocityAdsMaxAdapter"
+# The workflows set PACKAGE_NAME; the default is for local runs.
+PACKAGE_DIR="Assets/${PACKAGE_NAME:-VelocityAdsMaxAdapter}"
 
+# A relative output path is relative to where the script was run from.
+CALLER_PWD=$PWD
 cd "$(dirname "$0")/.."
 
 if [ "$#" -ne 1 ]; then
@@ -20,7 +24,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 # The package folder itself, then everything under it except .meta files, in a stable order.
-assets=$( { echo "$PACKAGE_DIR"; find "$PACKAGE_DIR" -mindepth 1 ! -name '*.meta'; } | LC_ALL=C sort)
+assets=$( { echo "$PACKAGE_DIR"; find "$PACKAGE_DIR" -mindepth 1 \( -name '.*' -o -name '*~' \) -prune -o ! -name '*.meta' -print; } | LC_ALL=C sort)
 
 errors=0
 guids=""
@@ -46,7 +50,7 @@ while IFS= read -r meta; do
     echo "❌ Orphan .meta: $meta" >&2
     errors=$((errors + 1))
   fi
-done < <(find "$PACKAGE_DIR" -name '*.meta'; echo "$PACKAGE_DIR.meta")
+done < <(find "$PACKAGE_DIR" -mindepth 1 \( -name '.*' -o -name '*~' \) -prune -o -name '*.meta' -print; echo "$PACKAGE_DIR.meta")
 
 duplicates=$(printf '%s' "$guids" | awk 'NF {print $1}' | sort | uniq -d)
 if [ -n "$duplicates" ]; then
@@ -63,7 +67,7 @@ echo "✅ $(printf '%s' "$guids" | grep -c .) assets, every one with a unique GU
 [ "$1" = "--check" ] && exit 0
 
 output="$1"
-case "$output" in /*) ;; *) output="$PWD/$output" ;; esac
+case "$output" in /*) ;; *) output="$CALLER_PWD/$output" ;; esac
 
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
