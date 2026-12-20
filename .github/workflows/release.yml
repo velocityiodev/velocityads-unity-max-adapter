@@ -1,14 +1,13 @@
 name: Release
 
 # ── Mediation-specific values ──────────────────────────────────────────────
-# When adding a new mediation adapter repo, copy this file and update only
-# the env block below. All other steps are mediation-agnostic.
+# When adding a new mediation adapter repo, copy this file and update the env
+# block below. The scripts hold the rest: the constants at the top of
+# scripts/check-versions.py, and the default PACKAGE_NAME in
+# scripts/pack-unitypackage.sh. All other steps are mediation-agnostic.
 env:
   PACKAGE_NAME: VelocityAdsMaxAdapter
   DISPLAY_NAME: Velocity Ads MAX Adapter for Unity
-  ANDROID_ARTIFACT_PATH: io/velocity/max-mediation
-  ANDROID_ARTIFACT_ID: max-mediation
-  IOS_ADAPTER_REPO: https://github.com/velocityiodev/velocityads-ios-max-adapter.git
 
 on:
   workflow_dispatch:
@@ -71,23 +70,37 @@ jobs:
         id: versions
         run: python3 scripts/check-versions.py --release "$VERSION"
 
+      # The coordinates come from the dependencies file, which is what publishers resolve.
       - name: Check the pinned native adapters are published
         env:
+          ANDROID_GROUP: ${{ steps.versions.outputs.android_group }}
+          ANDROID_ARTIFACT: ${{ steps.versions.outputs.android_artifact }}
           ANDROID_VERSION: ${{ steps.versions.outputs.android_version }}
+          IOS_URL: ${{ steps.versions.outputs.ios_url }}
           IOS_TAG: ${{ steps.versions.outputs.ios_tag }}
         run: |
           set -euo pipefail
-          POM="https://repo1.maven.org/maven2/${ANDROID_ARTIFACT_PATH}/${ANDROID_VERSION}/${ANDROID_ARTIFACT_ID}-${ANDROID_VERSION}.pom"
-          if ! curl -sfI "$POM" >/dev/null; then
+          POM="https://repo1.maven.org/maven2/${ANDROID_GROUP//.//}/${ANDROID_ARTIFACT}/${ANDROID_VERSION}/${ANDROID_ARTIFACT}-${ANDROID_VERSION}.pom"
+          status=$(curl -sSIL -o /dev/null -w '%{http_code}' "$POM") || status="curl failed"
+          if [ "$status" = "404" ]; then
             echo "❌ Android adapter ${ANDROID_VERSION} is not on Maven Central: $POM"
+            exit 1
+          elif [ "$status" != "200" ]; then
+            echo "❌ Could not check Maven Central ($status): $POM"
             exit 1
           fi
           echo "✅ Android adapter ${ANDROID_VERSION} is on Maven Central"
-          if ! git ls-remote --exit-code --tags "$IOS_ADAPTER_REPO" "refs/tags/${IOS_TAG}" >/dev/null; then
-            echo "❌ iOS adapter tag ${IOS_TAG} does not exist in ${IOS_ADAPTER_REPO}"
+          # Exit code 2 means no such tag; anything else but 0 is an error.
+          rc=0
+          git ls-remote --exit-code --tags "$IOS_URL" "refs/tags/${IOS_TAG}" >/dev/null || rc=$?
+          if [ "$rc" -eq 2 ]; then
+            echo "❌ iOS adapter tag ${IOS_TAG} does not exist in ${IOS_URL}"
+            exit 1
+          elif [ "$rc" -ne 0 ]; then
+            echo "❌ Could not list tags in ${IOS_URL} (git ls-remote exit $rc)"
             exit 1
           fi
-          echo "✅ iOS adapter tag ${IOS_TAG} exists"
+          echo "✅ iOS adapter tag ${IOS_TAG} exists in ${IOS_URL}"
 
       - name: Duplicate tag guard
         run: |
@@ -96,7 +109,7 @@ jobs:
           rc=0
           git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null || rc=$?
           if [ "$rc" -eq 0 ]; then
-            echo "❌ Tag $VERSION already exists on origin. Did you forget to bump the version?"
+            echo "❌ Tag $VERSION already exists on origin. Bump the version, or, if a previous run pushed this tag and then failed, use 'Re-run failed jobs' on that run."
             exit 1
           elif [ "$rc" -ne 2 ]; then
             echo "❌ Could not list tags on origin (git ls-remote exit $rc)"
@@ -205,6 +218,16 @@ jobs:
           echo "$GPG_PRIVATE_KEY" | GNUPGHOME="$GNUPGHOME" gpg --batch \
             --passphrase "${GPG_PASSPHRASE:-}" --import
 
+      # Before the tag push: once the tag is public, only the GitHub Release should be left to do.
+      - name: Extract CHANGELOG entry for this version
+        run: |
+          set -euo pipefail
+          awk "/^## \\[${VERSION}\\]/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md > /tmp/release-notes.md
+          if ! grep -q '[^[:space:]]' /tmp/release-notes.md; then
+            echo "❌ CHANGELOG.md has no entry text for $VERSION"
+            exit 1
+          fi
+
       - name: Create and push tag
         env:
           GPG_TAGGER_NAME: ${{ secrets.GPG_TAGGER_NAME }}
@@ -239,15 +262,6 @@ jobs:
             echo "✅ Pushed tag $VERSION"
           fi
 
-      - name: Extract CHANGELOG entry for this version
-        run: |
-          set -euo pipefail
-          awk "/^## \\[${VERSION}\\]/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md > /tmp/release-notes.md
-          if ! grep -q '[^[:space:]]' /tmp/release-notes.md; then
-            echo "❌ CHANGELOG.md has no entry text for $VERSION"
-            exit 1
-          fi
-
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -277,7 +291,7 @@ jobs:
             echo "⚠️ GitHub Release $VERSION already exists — uploading the asset only"
             gh release upload "$VERSION" "$ASSET" --clobber
           else
-            gh release create "$VERSION" "$ASSET" \
+            gh release create "$VERSION" "$ASSET" --verify-tag \
               --title "${DISPLAY_NAME} ${VERSION}" \
               --notes-file /tmp/gh-release-notes.md
           fi

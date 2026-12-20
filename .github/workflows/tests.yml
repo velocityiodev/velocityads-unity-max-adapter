@@ -1,8 +1,10 @@
 name: CI – Tests
 
 # ── Mediation-specific values ──────────────────────────────────────────────
-# When adding a new mediation adapter repo, copy this file and update only
-# the env block below. All other steps are mediation-agnostic.
+# When adding a new mediation adapter repo, copy this file and update the env
+# block below. The scripts hold the rest: the constants at the top of
+# scripts/check-versions.py, and the default PACKAGE_NAME in
+# scripts/pack-unitypackage.sh. All other steps are mediation-agnostic.
 env:
   PACKAGE_NAME: VelocityAdsMaxAdapter
 
@@ -16,7 +18,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded runs on pull requests only, so every commit on main gets a finished check.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -33,11 +36,15 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The release tooling can land before the first package version; skip the package checks until it exists.
+      # Once the package has landed (CHANGELOG.md exists), a missing package folder is an error, not a skip.
       - name: Find the package
         id: package
         run: |
           if [ -d "Assets/${PACKAGE_NAME}" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [ -f CHANGELOG.md ]; then
+            echo "::error::CHANGELOG.md exists but Assets/${PACKAGE_NAME} does not."
+            exit 1
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Assets/${PACKAGE_NAME} does not exist yet, so the package checks are skipped."

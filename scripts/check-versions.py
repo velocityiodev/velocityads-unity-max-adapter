@@ -5,7 +5,8 @@
     scripts/check-versions.py 0.14.0.0               also requires that version
     scripts/check-versions.py --release 0.14.0.0     also requires a dated, non-empty CHANGELOG entry
 
-Prints the pinned native versions as GitHub Actions outputs when GITHUB_OUTPUT is set.
+Prints the pinned native versions and coordinates, as read from the dependencies file,
+as GitHub Actions outputs when GITHUB_OUTPUT is set.
 """
 import json
 import os
@@ -15,9 +16,18 @@ import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
 
+# ── Mediation-specific values: the only lines that differ between the adapter repos ──
+# The workflows set PACKAGE_NAME; the default is for local runs.
+PACKAGE_NAME = os.environ.get("PACKAGE_NAME", "VelocityAdsMaxAdapter")
+DEPENDENCIES_FILE = "VelocityAdsMaxDependencies.xml"
+ANDROID_ARTIFACT = "io.velocity:max-mediation"
+IOS_ADAPTER_URL = "https://github.com/velocityiodev/velocityads-ios-max-adapter.git"
+UNITY_REPO = "velocityads-unity-max-adapter"
+SWIFT_TARGET = "Main"  # MAX links its SDK into the app target
+
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "Assets" / "VelocityAdsMaxAdapter"
-DEPENDENCIES = PACKAGE / "Editor" / "VelocityAdsMaxDependencies.xml"
+PACKAGE = ROOT / "Assets" / PACKAGE_NAME
+DEPENDENCIES = PACKAGE / "Editor" / DEPENDENCIES_FILE
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+\.\d+$")
 
 errors = []
@@ -51,6 +61,10 @@ args = sys.argv[1:]
 release = "--release" in args
 args = [a for a in args if a != "--release"]
 
+if not PACKAGE.is_dir():
+    fail(f"Package folder Assets/{PACKAGE_NAME} does not exist (PACKAGE_NAME={PACKAGE_NAME})")
+    sys.exit(1)
+
 changelog = (ROOT / "CHANGELOG.md").read_text()
 top = re.search(r"^## \[([^\]]+)\](.*)$", changelog, re.MULTILINE)
 version = top.group(1) if top else ""
@@ -83,11 +97,16 @@ if len(android_specs) != 1 or len(swift_packages) != 1:
     fail("Expected exactly one androidPackage and one remoteSwiftPackage in the dependencies file")
     sys.exit(1)
 
-android_match = re.fullmatch(r"io\.velocity:max-mediation:\[(\d+\.\d+\.\d+\.\d+)\]", android_specs[0])
+android_match = re.fullmatch(re.escape(ANDROID_ARTIFACT) + r":\[(\d+\.\d+\.\d+\.\d+)\]", android_specs[0])
 if not android_match:
-    fail(f"androidPackage spec must pin an exact version, like io.velocity:max-mediation:[0.14.0.0]: {android_specs[0]}")
+    fail(f"androidPackage spec must pin an exact version, like {ANDROID_ARTIFACT}:[0.14.0.0]: {android_specs[0]}")
     sys.exit(1)
 android_version = android_match.group(1)
+android_group, android_artifact = ANDROID_ARTIFACT.split(":")
+
+ios_url = swift_packages[0].get("url", "")
+if ios_url != IOS_ADAPTER_URL:
+    fail(f"remoteSwiftPackage url must be {IOS_ADAPTER_URL}, found '{ios_url}'")
 
 ios_encoded = swift_packages[0].get("version", "")
 if not re.fullmatch(r"\d+\.0\.0", ios_encoded):
@@ -100,19 +119,19 @@ for name, native in (("Android adapter", android_version), ("iOS adapter", ios_v
         fail(f"{name} {native} is for SDK {sdk_version(native)}, but the package is {version}")
 
 for target in (e.get("target") for e in swift_packages[0].iter("swiftPackage")):
-    if target != "Main":
-        fail(f"swiftPackage target must be Main, found '{target}'")
+    if (target or "UnityFramework") != SWIFT_TARGET:
+        fail(f"swiftPackage target must be {SWIFT_TARGET}, found '{target or 'UnityFramework (the default)'}'")
 
 readme = (ROOT / "README.md").read_text()
 row = f"| {version} | {android_version} | {ios_version} | {sdk_version(version)} |"
 if row not in readme:
     fail(f"README compatibility table has no row: {row}")
-for tag in set(re.findall(r"velocityads-unity-max-adapter\.git\?path=[^#\s]+#([^\s\"`]+)", readme)):
+for tag in set(re.findall(re.escape(UNITY_REPO) + r"\.git\?path=[^#\s]+#([^\s\"`]+)", readme)):
     if tag != version:
         fail(f"README git URL points at #{tag}, expected #{version}")
 
 if (PACKAGE / "LICENSE.md").read_text() != (ROOT / "LICENSE").read_text():
-    fail("Assets/VelocityAdsMaxAdapter/LICENSE.md differs from LICENSE")
+    fail(f"Assets/{PACKAGE_NAME}/LICENSE.md differs from LICENSE")
 
 if errors:
     sys.exit(1)
@@ -121,4 +140,5 @@ print(f"✅ Package {version} ({encode(version)}): Android adapter {android_vers
 if "GITHUB_OUTPUT" in os.environ:
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         out.write(f"version={version}\nandroid_version={android_version}\n")
-        out.write(f"ios_version={ios_version}\nios_tag={ios_encoded}\n")
+        out.write(f"android_group={android_group}\nandroid_artifact={android_artifact}\n")
+        out.write(f"ios_version={ios_version}\nios_tag={ios_encoded}\nios_url={ios_url}\n")
