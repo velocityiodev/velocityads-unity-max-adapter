@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Checks that every place that states the package version agrees.
 
-    scripts/check-versions.py              uses the top CHANGELOG.md entry as the version
-    scripts/check-versions.py 0.14.0.0     also requires that version
+    scripts/check-versions.py                        uses the top CHANGELOG.md entry as the version
+    scripts/check-versions.py 0.14.0.0               also requires that version
+    scripts/check-versions.py --release 0.14.0.0     also requires a dated, non-empty CHANGELOG entry
 
 Prints the pinned native versions as GitHub Actions outputs when GITHUB_OUTPUT is set.
 """
@@ -11,6 +12,7 @@ import os
 import re
 import sys
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,14 +47,30 @@ def sdk_version(version):
     return ".".join(version.split(".")[:3])
 
 
+args = sys.argv[1:]
+release = "--release" in args
+args = [a for a in args if a != "--release"]
+
 changelog = (ROOT / "CHANGELOG.md").read_text()
-top = re.search(r"^## \[([^\]]+)\]", changelog, re.MULTILINE)
+top = re.search(r"^## \[([^\]]+)\](.*)$", changelog, re.MULTILINE)
 version = top.group(1) if top else ""
 if not VERSION_RE.match(version):
     fail(f"Top CHANGELOG.md entry is not a 4-segment version: '{version}'")
     sys.exit(1)
-if len(sys.argv) > 1 and sys.argv[1] != version:
-    fail(f"Requested version {sys.argv[1]} does not match the top CHANGELOG.md entry {version}")
+if args and args[0] != version:
+    fail(f"Requested version {args[0]} does not match the top CHANGELOG.md entry {version}")
+
+if release:
+    # The tagged CHANGELOG is what publishers read, so a release needs a real date and entry text.
+    heading_date = re.fullmatch(r"\s+-\s+(\d{4}-\d{2}-\d{2})\s*", top.group(2))
+    try:
+        date.fromisoformat(heading_date.group(1) if heading_date else "")
+    except ValueError:
+        fail(f"CHANGELOG.md heading for {version} needs a release date, like '## [{version}] - YYYY-MM-DD': '{top.group(0)}'")
+    next_heading = re.search(r"^## ", changelog[top.end():], re.MULTILINE)
+    body = changelog[top.end():top.end() + next_heading.start()] if next_heading else changelog[top.end():]
+    if not body.strip():
+        fail(f"CHANGELOG.md entry for {version} is empty")
 
 package = json.loads((PACKAGE / "package.json").read_text())
 if package.get("version") != encode(version):

@@ -30,13 +30,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The release tooling can land before the first package version; skip the package checks until it exists.
       - name: Find the package
         id: package
         run: |
-          if [ -f "Assets/${PACKAGE_NAME}/package.json" ]; then
+          if [ -d "Assets/${PACKAGE_NAME}" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
@@ -60,7 +60,7 @@ jobs:
 
       - name: Upload .unitypackage
         if: steps.package.outputs.present == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unitypackage
           path: build/*.unitypackage

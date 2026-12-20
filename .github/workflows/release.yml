@@ -44,9 +44,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
 
       - name: Validate version format (4 segments)
         run: |
@@ -69,7 +69,7 @@ jobs:
 
       - name: Check versions agree
         id: versions
-        run: python3 scripts/check-versions.py "$VERSION"
+        run: python3 scripts/check-versions.py --release "$VERSION"
 
       - name: Check the pinned native adapters are published
         env:
@@ -117,9 +117,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
 
       - name: Pack
         run: |
@@ -128,7 +128,7 @@ jobs:
           tar -tzf "build/${PACKAGE_NAME}-${VERSION}.unitypackage" | sort
 
       - name: Upload .unitypackage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unitypackage
           path: build/${{ env.PACKAGE_NAME }}-${{ inputs.version }}.unitypackage
@@ -156,13 +156,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Download .unitypackage
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: unitypackage
           path: build
@@ -224,8 +224,15 @@ jobs:
           git config gpg.program "$GPG_WRAPPER"
           git config tag.gpgsign true
 
-          if git rev-parse "$VERSION" >/dev/null 2>&1; then
-            echo "⚠️ Tag $VERSION already exists — skipping"
+          # A re-run after a failure later in this job finds the tag already pushed. Reuse it only
+          # if it points at the commit this run validated and packed.
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            TAG_COMMIT=$(git rev-parse "refs/tags/$VERSION^{commit}")
+            if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "❌ Tag $VERSION points at $TAG_COMMIT, but this run released $GITHUB_SHA"
+              exit 1
+            fi
+            echo "⚠️ Tag $VERSION already exists at $GITHUB_SHA — reusing it"
           else
             git tag -s "$VERSION" -m "$VERSION"
             git push origin "$VERSION"
@@ -236,8 +243,9 @@ jobs:
         run: |
           set -euo pipefail
           awk "/^## \\[${VERSION}\\]/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md > /tmp/release-notes.md
-          if [ ! -s /tmp/release-notes.md ]; then
-            echo "Release $VERSION" > /tmp/release-notes.md
+          if ! grep -q '[^[:space:]]' /tmp/release-notes.md; then
+            echo "❌ CHANGELOG.md has no entry text for $VERSION"
+            exit 1
           fi
 
       - name: Create GitHub Release
