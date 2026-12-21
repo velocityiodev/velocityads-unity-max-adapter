@@ -24,8 +24,8 @@ namespace VelocityAds.MaxAdapter.Editor
             if (File.Exists(MainTemplatePath) && File.ReadAllText(MainTemplatePath).Contains(AdapterArtifact)) return;
 
             throw new BuildFailedException("[Velocity Ads MAX Adapter] " + MainTemplatePath + " does not declare " +
-                AdapterArtifact + ", so MAX cannot load Velocity ads. Turn on Custom Main Gradle Template in " +
-                "Project Settings > Player > Android > Publishing Settings, check that Patch mainTemplate.gradle is on " +
+                AdapterArtifact + ", so MAX cannot load Velocity ads. Turn on Custom Main Gradle Template and Custom " +
+                "Gradle Properties Template in Project Settings > Player > Android > Publishing Settings, check that Patch mainTemplate.gradle is on " +
                 "in Assets > External Dependency Manager > Android Resolver > Settings, run Force Resolve, then build again.");
         }
     }

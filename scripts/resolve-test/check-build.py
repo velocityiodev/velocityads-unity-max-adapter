@@ -42,10 +42,16 @@ def dependencies(package_dir):
 
 
 def ad_network_ids(package_dir):
+    """The two ID lists as the package writes them: (SKAdNetworkItems, AdNetworkIdentifiers)."""
     text = Path(package_dir, "Editor", "VelocityAdsAdNetworkIds.cs").read_text()
-    skan = set(re.findall(r'"([a-z0-9]+\.skadnetwork)"', text))
-    aak = set(re.findall(r'"([a-z0-9]+\.adattributionkit)"', text))
-    return skan, aak
+
+    def array(name):
+        block = re.search(rf"\b{name}\s*=\s*\{{(.*?)\}};", text, re.S)
+        if not block:
+            sys.exit(f"❌ {name} not found in VelocityAdsAdNetworkIds.cs")
+        return {i.lower() for i in re.findall(r'"([^"]+)"', block.group(1))}
+
+    return array("SkAdNetworkIds"), array("AdAttributionKitIds")
 
 
 def descriptor(class_name):
@@ -82,12 +88,13 @@ def check_ios(package_dir, project_dir):
         plist = plistlib.load(f)
     skan, aak = ad_network_ids(package_dir)
     listed = Counter(item.get("SKAdNetworkIdentifier", "").lower() for item in plist.get("SKAdNetworkItems", []))
-    check(skan <= set(listed), f"Info.plist lists all {len(skan)} Velocity SKAdNetwork IDs "
+    check(skan <= set(listed), f"Info.plist lists all {len(skan)} Velocity SKAdNetworkItems entries "
                                f"(missing {sorted(skan - set(listed))[:5]})")
     dupes = sorted(i for i, n in listed.items() if n > 1)
     check(not dupes, f"no SKAdNetwork ID is listed twice (duplicates: {dupes[:5]})")
     listed_aak = Counter(i.lower() for i in plist.get("AdNetworkIdentifiers", []))
-    check(aak <= set(listed_aak), f"Info.plist lists all {len(aak)} Velocity AdAttributionKit IDs")
+    check(aak <= set(listed_aak), f"Info.plist lists all {len(aak)} Velocity AdNetworkIdentifiers entries "
+                                f"(missing {sorted(aak - set(listed_aak))[:5]})")
     dupes = sorted(i for i, n in listed_aak.items() if n > 1)
     check(not dupes, f"no AdAttributionKit ID is listed twice (duplicates: {dupes[:5]})")
 

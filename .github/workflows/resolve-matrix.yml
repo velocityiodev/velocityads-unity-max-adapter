@@ -17,6 +17,8 @@ env:
   HOSTS: '["max", "max+gma"]'
   # The combination for the iOS Swift Package Manager negative test.
   NEGATIVE_HOSTS: max
+  # Extra jobs, as a JSON list of matrix entries. This package needs none.
+  EXTRA_JOBS: '[]'
 
 on:
   pull_request:
@@ -66,7 +68,7 @@ jobs:
     outputs:
       run: ${{ steps.setup.outputs.run }}
       hosts: ${{ steps.setup.outputs.hosts }}
-      negative_hosts: ${{ steps.setup.outputs.negative_hosts }}
+      include: ${{ steps.setup.outputs.include }}
       unity_version: ${{ steps.setup.outputs.unity_version }}
       max_plugin: ${{ steps.setup.outputs.max_plugin }}
       gma_plugin: ${{ steps.setup.outputs.gma_plugin }}
@@ -89,7 +91,9 @@ jobs:
           set -euo pipefail
           {
             echo "hosts=$HOSTS"
-            echo "negative_hosts=$NEGATIVE_HOSTS"
+            # The negative test and the extra jobs, as one list for the matrix's include.
+            echo "include=$(jq -cn --arg hosts "$NEGATIVE_HOSTS" --argjson extra "$EXTRA_JOBS" \
+              '[{platform: "ios", hosts: $hosts, channel: "unitypackage", gma_from: "openupm", spm_off: true}] + $extra')"
             echo "unity_version=${UNITY_VERSION_INPUT:-6000.3.30f1}"
           } >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = schedule ] || [ "$HOST_PLUGINS" = latest ]; then
@@ -114,7 +118,7 @@ jobs:
           fi
 
   resolve:
-    name: ${{ matrix.platform }} · ${{ matrix.hosts }} · ${{ matrix.channel }}${{ matrix.spm_off && ' · SPM off' || '' }}
+    name: ${{ matrix.platform }} · ${{ matrix.hosts }} · ${{ matrix.channel }}${{ matrix.gma_from == 'unitypackage' && ' · GMA .unitypackage' || '' }}${{ matrix.edm && format(' · EDM {0}', matrix.edm) || '' }}${{ matrix.spm_off && ' · SPM off' || '' }}
     needs: setup
     if: needs.setup.outputs.run == 'true'
     # Public repository: GitHub-hosted runners. iOS legs need macOS for Xcode and the iOS Simulator.
@@ -127,11 +131,10 @@ jobs:
         hosts: ${{ fromJSON(needs.setup.outputs.hosts) }}
         channel: [unitypackage, git]
         spm_off: [false]
-        include:
-          - platform: ios
-            hosts: ${{ needs.setup.outputs.negative_hosts }}
-            channel: unitypackage
-            spm_off: true
+        # The base jobs install Google Mobile Ads from OpenUPM; the extra jobs set another value, so
+        # include adds them as new jobs instead of merging them into a base job.
+        gma_from: [openupm]
+        include: ${{ fromJSON(needs.setup.outputs.include) }}
 
     steps:
       - name: Checkout
@@ -174,9 +177,16 @@ jobs:
           CHANNEL: ${{ matrix.channel }}
           PLATFORM: ${{ matrix.platform }}
           SPM_OFF: ${{ matrix.spm_off }}
+          GMA_FROM: ${{ matrix.gma_from }}
+          EDM_MODE: ${{ matrix.edm }}
         run: |
           set -euo pipefail
-          args=(--hosts "$HOSTS_ARG" --channel "$CHANNEL" --platform "$PLATFORM" --work "$RUNNER_TEMP/resolve-test")
+          case "$EDM_MODE" in
+            pinned) UNITY_EDM_VERSION="" ;;        # the version the Google Mobile Ads plugin pins
+            updated) UNITY_EDM_VERSION=latest ;;   # what the README tells publishers to do
+          esac
+          export UNITY_EDM_VERSION
+          args=(--hosts "$HOSTS_ARG" --channel "$CHANNEL" --platform "$PLATFORM" --gma-from "$GMA_FROM" --work "$RUNNER_TEMP/resolve-test")
           if [ "$SPM_OFF" = true ]; then args+=(--spm-off); fi
           scripts/resolve-test/resolve-test.sh "${args[@]}"
 
@@ -184,7 +194,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: logs-${{ matrix.platform }}-${{ matrix.hosts == 'max+gma' && 'max-gma' || matrix.hosts }}-${{ matrix.channel }}${{ matrix.spm_off && '-spm-off' || '' }}
+          name: logs-${{ matrix.platform }}-${{ matrix.hosts == 'max+gma' && 'max-gma' || matrix.hosts }}-${{ matrix.channel }}${{ matrix.gma_from == 'unitypackage' && '-gma-unitypackage' || '' }}${{ matrix.edm && format('-edm-{0}', matrix.edm) || '' }}${{ matrix.spm_off && '-spm-off' || '' }}
           path: ${{ runner.temp }}/resolve-test/logs
           retention-days: 7
           if-no-files-found: ignore

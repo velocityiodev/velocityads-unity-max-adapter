@@ -19,6 +19,7 @@ namespace VelocityAds.MaxAdapter.Editor
         // SKAdNetwork (iOS 14+), the Info.plist key SKAdNetworkItems.
         internal static readonly string[] SkAdNetworkIds =
         {
+            // An AdAttributionKit ID. The SKAdNetwork page lists it under SKAdNetworkItems as well.
             "rwn33vua23.adattributionkit",
             "22mmun2rn5.skadnetwork",
             "238da6jt44.skadnetwork",
