@@ -17,7 +17,7 @@ This Unity package adds the Velocity Ads custom network adapters for AppLovin MA
 | Unity | 6000.3 (Unity 6.3 LTS) or later |
 | AppLovin MAX Unity plugin | 9.7.1 or later, with its iOS SDK installed through Swift Package Manager |
 | External Dependency Manager | The version the MAX plugin includes (1.2.190 tested). If the project also uses the Google Mobile Ads plugin, Unity's `com.unity.external-dependency-manager` replaces it (2.2.0 tested) |
-| Android | API 25 (Unity 6.3's minimum), with **Custom Main Gradle Template** turned on |
+| Android | API 25 (Unity 6.3's minimum), with **Custom Main Gradle Template** and **Custom Gradle Properties Template** turned on |
 | iOS | iOS 15.0, and Xcode with Swift Package Manager |
 
 CocoaPods is not supported. The Velocity Ads iOS adapter is published through Swift Package Manager only.
@@ -57,7 +57,7 @@ Or add this line to `dependencies` in `Packages/manifest.json`:
 
 ### Android setup
 
-1. In **Project Settings > Player > Android > Publishing Settings**, turn on **Custom Main Gradle Template**.
+1. In **Project Settings > Player > Android > Publishing Settings**, turn on **Custom Main Gradle Template** and **Custom Gradle Properties Template**. The resolver enables Jetifier in the properties template, and resolution fails without it.
 2. Choose **Assets > External Dependency Manager > Android Resolver > Force Resolve**.
 
 The resolver adds `io.velocity:max-mediation` to the Gradle template. If the template does not declare it, the build stops with a message that says what to turn on.
