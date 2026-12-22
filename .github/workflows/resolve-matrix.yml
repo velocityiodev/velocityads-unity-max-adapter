@@ -1,0 +1,279 @@
+name: CI – Resolve matrix
+
+# Builds clean Unity projects with the host ad plugins and this package, through both install
+# channels, and checks that the native dependencies resolve on Android and iOS. Extra jobs cover an
+# update from the previous version, and the install and update done in the Editor window with the
+# Editor's own tools. See scripts/resolve-test/resolve-test.sh for what each job checks.
+#
+# Pull requests test the oldest host plugin versions in the matrix; the AppLovin MAX one is the
+# README minimum. The weekly run tests the latest ones, because a new MAX plugin, Google Mobile Ads
+# plugin or dependency manager release can break resolution without any change here.
+
+# ── Mediation-specific values ──────────────────────────────────────────────
+# When adding a new mediation adapter repo, copy this file and update the env
+# block below, and the constants at the top of scripts/resolve-test/resolve-test.sh.
+env:
+  PACKAGE_NAME: VelocityAdsMaxAdapter
+  # The host plugin combinations to test: this mediation alone, and next to the other one.
+  HOSTS: '["max", "max+gma"]'
+  # The combination for the iOS Swift Package Manager negative test.
+  NEGATIVE_HOSTS: max
+  # Extra jobs, one matrix entry each. "variant" names the job, "slug" its logs artifact. Keys:
+  #   max_from: upm  AppLovin MAX from AppLovin's Package Manager registry, as AppLovin's installer and
+  #                  the Integration Manager's "Migrate to UPM" set it up, with Google's EDM4U as a package
+  #   update: true   install the previous version first, then update (--upgrade-from)
+  #   editor: true   install or update in the Editor window, with the Editor's tools (--editor)
+  EXTRA_JOBS: |
+    [
+      {"platform": "android", "hosts": "max", "channel": "unitypackage", "max_from": "upm", "variant": "MAX from UPM", "slug": "max-upm"},
+      {"platform": "ios", "hosts": "max", "channel": "unitypackage", "max_from": "upm", "variant": "MAX from UPM", "slug": "max-upm"},
+      {"platform": "android", "hosts": "max", "channel": "unitypackage", "update": true, "variant": "update", "slug": "update"},
+      {"platform": "ios", "hosts": "max", "channel": "unitypackage", "update": true, "variant": "update", "slug": "update"},
+      {"platform": "android", "hosts": "max", "channel": "git", "update": true, "variant": "update", "slug": "update"},
+      {"platform": "ios", "hosts": "max", "channel": "git", "update": true, "variant": "update", "slug": "update"},
+      {"platform": "android", "hosts": "max", "channel": "unitypackage", "editor": true, "update": true, "variant": "Editor window · update", "slug": "editor-update"},
+      {"platform": "android", "hosts": "max", "channel": "git", "editor": true, "variant": "Editor window", "slug": "editor"}
+    ]
+  # The version update jobs start from: the newest release tag older than this package version, or
+  # this version of the native adapters when the repo has no such tag yet.
+  UPDATE_FROM_FALLBACK: 0.13.0.0
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'release/**'
+    paths:
+      - 'Assets/**'
+      - 'scripts/**'
+      - '.github/workflows/resolve-matrix.yml'
+  schedule:
+    - cron: '0 4 * * 1' # Mondays 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      host_plugins:
+        description: 'Host plugin versions: "minimum" (the oldest versions tested) or "latest"'
+        type: choice
+        options: [minimum, latest]
+        default: latest
+      unity_version:
+        description: 'Unity editor version'
+        type: string
+        default: '6000.3.30f1'
+  # The release workflow runs the matrix before it tags.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit to test'
+        type: string
+        required: true
+    # Not required here, so that Setup can report missing ones with its own message.
+    secrets:
+      UNITY_EMAIL:
+        required: false
+      UNITY_PASSWORD:
+        required: false
+
+concurrency:
+  # A fixed prefix: when the release workflow calls this one, github.workflow is the caller's name,
+  # and sharing the caller's group would make the call wait for the caller forever.
+  group: resolve-matrix-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Setup
+    # Public repository: GitHub-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.setup.outputs.run }}
+      hosts: ${{ steps.setup.outputs.hosts }}
+      include: ${{ steps.setup.outputs.include }}
+      update_from: ${{ steps.setup.outputs.update_from }}
+      unity_version: ${{ steps.setup.outputs.unity_version }}
+      max_plugin: ${{ steps.setup.outputs.max_plugin }}
+      gma_plugin: ${{ steps.setup.outputs.gma_plugin }}
+      unity_edm: ${{ steps.setup.outputs.unity_edm }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          sparse-checkout: Assets
+
+      - name: Choose versions
+        id: setup
+        env:
+          HAS_LICENSE: ${{ secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+          EVENT: ${{ github.event_name }}
+          HOST_PLUGINS: ${{ inputs.host_plugins }}
+          UNITY_VERSION_INPUT: ${{ inputs.unity_version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "hosts=$HOSTS"
+            # The negative test and the extra jobs, as one list for the matrix's include.
+            echo "include=$(jq -cn --arg hosts "$NEGATIVE_HOSTS" --argjson extra "$EXTRA_JOBS" \
+              '[{platform: "ios", hosts: $hosts, channel: "unitypackage", spm_off: true, variant: "SPM off", slug: "spm-off"}] + $extra')"
+            echo "unity_version=${UNITY_VERSION_INPUT:-6000.3.30f1}"
+          } >> "$GITHUB_OUTPUT"
+          if [ -d "Assets/${PACKAGE_NAME}" ]; then
+            # The Unity package version, which release tags use, decoded from package.json (140000.0.0 is
+            # 0.14.0.0). Its 4th segment can differ from the native adapters'.
+            encoded=$(jq -r .version "Assets/${PACKAGE_NAME}/package.json")
+            n=${encoded%%.*}
+            current="$((n / 1000000)).$((n / 10000 % 100)).$((n / 100 % 100)).$((n % 100))"
+            update_from=$(git ls-remote --tags --refs origin | sed 's#.*refs/tags/##' | python3 -I -c '
+          import re, sys
+          v = lambda t: [int(x) for x in t.split(".")]
+          current, fallback = sys.argv[1], sys.argv[2]
+          older = [t for t in sys.stdin.read().split() if re.fullmatch(r"\d+(\.\d+){3}", t) and v(t) < v(current)]
+          print(max(older, key=v) if older else fallback)' "$current" "$UPDATE_FROM_FALLBACK")
+            echo "update_from=$update_from" >> "$GITHUB_OUTPUT"
+            echo "Update jobs: $update_from to $current"
+          fi
+          if [ "$EVENT" = schedule ] || [ "$HOST_PLUGINS" = latest ]; then
+            printf 'max_plugin=latest\ngma_plugin=latest\nunity_edm=latest\n' >> "$GITHUB_OUTPUT"
+          else
+            # The oldest versions tested. The AppLovin MAX one is the minimum in the README's Requirements table.
+            printf 'max_plugin=9.7.1\ngma_plugin=11.7.0\nunity_edm=\n' >> "$GITHUB_OUTPUT"
+          fi
+          # The release tooling can land before the first package version; there is nothing to test until it exists.
+          if [ ! -d "Assets/${PACKAGE_NAME}" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Assets/${PACKAGE_NAME} does not exist yet, so the resolve matrix is skipped."
+          # Pull requests from forks get no secrets, so they cannot activate Unity.
+          elif [ "$HAS_LICENSE" = true ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = pull_request ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Unity license secrets (a pull request from a fork?), so the resolve matrix is skipped."
+          else
+            echo "::error::The UNITY_EMAIL and UNITY_PASSWORD secrets are not set."
+            exit 1
+          fi
+
+  resolve:
+    name: ${{ matrix.platform }} · ${{ matrix.hosts }} · ${{ matrix.channel }}${{ matrix.variant && format(' · {0}', matrix.variant) || '' }}
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    # Public repository: GitHub-hosted runners. iOS legs need macOS for Xcode and the iOS Simulator.
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios]
+        hosts: ${{ fromJSON(needs.setup.outputs.hosts) }}
+        channel: [unitypackage, git]
+        # The base jobs have no variant; every extra job sets one, so include adds it as a new job
+        # instead of merging it into a base job.
+        variant: ['']
+        include: ${{ fromJSON(needs.setup.outputs.include) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # A Unity editor with Android support needs more disk than the Ubuntu image leaves free.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Install Unity
+        id: unity
+        uses: buildalon/unity-setup@aa713c5f8402a33d3cc8a51d421f2e829e6bbadd # v3.0.10
+        with:
+          version-file: None
+          unity-version: ${{ needs.setup.outputs.unity_version }}
+          build-targets: ${{ matrix.platform == 'ios' && 'iOS' || 'Android' }}
+
+      # On GitHub-hosted runners the action keeps the license activated after the job, because every
+      # Linux (or macOS) runner shares one machine identity with Unity, and returning it would revoke
+      # it for the jobs still running.
+      #
+      # Unity limits how often one account signs in, and every job signs in. The jobs take turns, and
+      # a job that still hits the limit waits and tries once more.
+      - name: Wait for this job's turn to sign in
+        env:
+          JOB_INDEX: ${{ strategy.job-index }}
+        run: sleep $((JOB_INDEX * 20))
+
+      - name: Activate the Unity license
+        id: license
+        continue-on-error: true
+        uses: buildalon/activate-unity-license@b240f8434b2133b880284bcbfcf036e9517a3a97 # v3.0.8
+        with:
+          license: personal
+          username: ${{ secrets.UNITY_EMAIL }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+
+      - name: Wait before a second sign-in
+        if: steps.license.outcome == 'failure'
+        env:
+          JOB_INDEX: ${{ strategy.job-index }}
+        run: sleep $((300 + JOB_INDEX * 20))
+
+      - name: Activate the Unity license (second attempt)
+        if: steps.license.outcome == 'failure'
+        uses: buildalon/activate-unity-license@b240f8434b2133b880284bcbfcf036e9517a3a97 # v3.0.8
+        with:
+          license: personal
+          username: ${{ secrets.UNITY_EMAIL }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+
+      # The Editor window jobs run the Editor with a display; on Linux, a virtual one.
+      - name: Install a virtual display
+        if: matrix.editor && runner.os == 'Linux'
+        run: command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
+
+      # The update jobs start from the release tag, when there is one.
+      - name: Fetch the previous release
+        if: matrix.update
+        env:
+          UPDATE_FROM: ${{ needs.setup.outputs.update_from }}
+        run: git fetch --depth=1 origin "refs/tags/$UPDATE_FROM:refs/tags/$UPDATE_FROM" || echo "No tag $UPDATE_FROM"
+
+      - name: Resolve and build
+        env:
+          UNITY: ${{ steps.unity.outputs.unity-editor-path }}
+          MAX_PLUGIN_VERSION: ${{ needs.setup.outputs.max_plugin }}
+          GMA_PLUGIN_VERSION: ${{ needs.setup.outputs.gma_plugin }}
+          UNITY_EDM_VERSION: ${{ needs.setup.outputs.unity_edm }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HOSTS_ARG: ${{ matrix.hosts }}
+          CHANNEL: ${{ matrix.channel }}
+          PLATFORM: ${{ matrix.platform }}
+          SPM_OFF: ${{ matrix.spm_off }}
+          GMA_FROM: ${{ matrix.gma_from || 'openupm' }}
+          MAX_FROM: ${{ matrix.max_from || 'unitypackage' }}
+          EDM_MODE: ${{ matrix.edm }}
+          UPDATE_FROM: ${{ matrix.update && needs.setup.outputs.update_from || '' }}
+          EDITOR: ${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          case "$EDM_MODE" in
+            pinned) UNITY_EDM_VERSION="" ;;        # the version the Google Mobile Ads plugin pins
+            updated) UNITY_EDM_VERSION=latest ;;   # what the README tells publishers to do
+          esac
+          export UNITY_EDM_VERSION
+          args=(--hosts "$HOSTS_ARG" --channel "$CHANNEL" --platform "$PLATFORM" --gma-from "$GMA_FROM" --max-from "$MAX_FROM" --work "$RUNNER_TEMP/resolve-test")
+          if [ "$SPM_OFF" = true ]; then args+=(--spm-off); fi
+          if [ -n "$UPDATE_FROM" ]; then args+=(--upgrade-from "$UPDATE_FROM"); fi
+          if [ "$EDITOR" = true ]; then args+=(--editor); fi
+          scripts/resolve-test/resolve-test.sh "${args[@]}"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: logs-${{ matrix.platform }}-${{ matrix.hosts == 'max+gma' && 'max-gma' || matrix.hosts }}-${{ matrix.channel }}${{ matrix.slug && format('-{0}', matrix.slug) || '' }}
+          path: ${{ runner.temp }}/resolve-test/logs
+          retention-days: 7
+          if-no-files-found: ignore
