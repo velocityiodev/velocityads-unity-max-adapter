@@ -397,7 +397,8 @@ PY
 # builds (ResolveTest.EditorFlow). The build output goes to RESOLVE_OUT.
 install_and_build_in_editor() {
   local root="$1" name="$2"
-  local env=(RESOLVE_PLATFORM="$PLATFORM" RESOLVE_EXPECT_SPEC="$(android_spec "$root/Assets/$PACKAGE_NAME")")
+  local env=(RESOLVE_PLATFORM="$PLATFORM" RESOLVE_EXPECT_SPEC="$(android_spec "$root/Assets/$PACKAGE_NAME")"
+             RESOLVE_EXPECT_VERSION="$(json_get version < "$root/Assets/$PACKAGE_NAME/package.json")")
   if [ "$CHANNEL" = unitypackage ]; then
     pack "$root" "$WORK/downloads/$PACKAGE_NAME-$name.unitypackage"
     env+=(RESOLVE_INSTALL_UNITYPACKAGE="$WORK/downloads/$PACKAGE_NAME-$name.unitypackage"

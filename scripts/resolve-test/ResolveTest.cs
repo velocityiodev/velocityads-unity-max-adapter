@@ -33,6 +33,7 @@
 //   RESOLVE_INSTALL_UNITYPACKAGE, RESOLVE_INSTALL_GIT   what to install (one of them)
 //   RESOLVE_DEPS_FILE   the package's dependencies file as Unity sees it (Assets/... or Packages/...)
 //   RESOLVE_EXPECT_SPEC the line the resolver must write, such as io.velocity:max-mediation:[0.14.0.0]
+//   RESOLVE_EXPECT_VERSION   the version in the installed package's package.json, such as 140000.0.0
 using System;
 using System.IO;
 using System.Linq;
@@ -198,19 +199,25 @@ public static class ResolveTest
 
                 case Step.WaitForPackage:
                     var deps = Path.GetFullPath(Env("RESOLVE_DEPS_FILE"));
-                    if (File.Exists(deps) && File.ReadAllText(deps).Contains(Env("RESOLVE_EXPECT_SPEC")))
+                    // package.json is next to Editor/. Its version tells an update from the package it replaces
+                    // when both pin the same adapter.
+                    var manifest = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(deps)), "package.json");
+                    var version = "\"version\"\\s*:\\s*\"" + Regex.Escape(Env("RESOLVE_EXPECT_VERSION")) + "\"";
+                    if (File.Exists(deps) && File.ReadAllText(deps).Contains(Env("RESOLVE_EXPECT_SPEC")) &&
+                        File.Exists(manifest) && Regex.IsMatch(File.ReadAllText(manifest), version))
                     {
-                        Log("EditorFlow: the package is installed (" + Env("RESOLVE_DEPS_FILE") + ")");
+                        Log("EditorFlow: package version " + Env("RESOLVE_EXPECT_VERSION") + " is installed (" + Env("RESOLVE_DEPS_FILE") + ")");
                         GoTo(android ? Step.WaitForAutoResolution : Step.Build);
                     }
-                    else if (InStep > StepTimeoutSeconds) Finish(false, "the package did not install: " + deps + " does not declare " + Env("RESOLVE_EXPECT_SPEC"));
+                    else if (InStep > StepTimeoutSeconds) Finish(false, "the package did not install: " + deps + " does not declare " +
+                        Env("RESOLVE_EXPECT_SPEC") + ", or " + manifest + " is not version " + Env("RESOLVE_EXPECT_VERSION"));
                     break;
 
                 case Step.WaitForAutoResolution:
                     AnswerResolverPrompt(PromptReadingSeconds);
                     if (TemplateDeclaresOnly(out var found))
                     {
-                        Log("EditorFlow: automatic resolution wrote " + Env("RESOLVE_EXPECT_SPEC") + " into " + MainTemplate + " after " + (int)InStep + " s");
+                        Log("EditorFlow: " + MainTemplate + " declares " + Env("RESOLVE_EXPECT_SPEC") + " " + (int)InStep + " s after the install");
                         GoTo(Step.Build);
                     }
                     else if (InStep > AutoResolutionTimeoutSeconds)

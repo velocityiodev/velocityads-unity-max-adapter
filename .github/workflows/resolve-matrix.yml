@@ -5,9 +5,9 @@ name: CI – Resolve matrix
 # update from the previous version, and the install and update done in the Editor window with the
 # Editor's own tools. See scripts/resolve-test/resolve-test.sh for what each job checks.
 #
-# Pull requests test the minimum supported host plugins. The weekly run tests the latest ones,
-# because a new MAX plugin, Google Mobile Ads plugin or dependency manager release can break
-# resolution without any change here.
+# Pull requests test the oldest host plugin versions in the matrix; the AppLovin MAX one is the
+# README minimum. The weekly run tests the latest ones, because a new MAX plugin, Google Mobile Ads
+# plugin or dependency manager release can break resolution without any change here.
 
 # ── Mediation-specific values ──────────────────────────────────────────────
 # When adding a new mediation adapter repo, copy this file and update the env
