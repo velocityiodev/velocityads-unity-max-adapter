@@ -18,7 +18,7 @@ This Unity package adds the Velocity Ads custom network adapters for AppLovin MA
 | AppLovin MAX Unity plugin | 9.7.1 or later, with its iOS SDK installed through Swift Package Manager |
 | External Dependency Manager | The version the MAX plugin includes (1.2.190 tested) |
 | Android | API 25 (Unity 6.3's minimum), with **Custom Main Gradle Template** and **Custom Gradle Properties Template** turned on |
-| iOS | iOS 15.0, and Xcode with Swift Package Manager |
+| iOS | iOS 15.0, built with Xcode 26.0 or later |
 
 CocoaPods is not supported. The Velocity Ads iOS adapter is published through Swift Package Manager only.
 
