@@ -117,7 +117,8 @@ The adapters forward the consent and do-not-sell values that you set through the
 | The iOS build stops with "does not reference the Velocity Ads MAX adapter's Swift package" | Turn on **Swift Package Manager Integration** and **Podfile Generation** (see iOS setup), then check the Console for resolver errors. |
 | The iOS build logs "Failed to install CocoaPods for the current user" or a `pod install` error, after adding Google Mobile Ads to the project | Installing Google Mobile Ads reset the iOS Resolver settings. Set **Cocoapods Integration** back to **None** and turn off **Auto Install Cocoapod Tools in Editor** (see iOS setup). |
 | Unity warns about duplicate assets or GUIDs | The package is installed twice. Keep either `Assets/VelocityAdsMaxAdapter/` or the Package Manager entry, not both. |
-| The MAX Mediation Debugger does not list Velocity Ads | Check the adapter class names in the dashboard. On Android, check that `io.velocity:max-mediation` appears in `Assets/Plugins/Android/mainTemplate.gradle` after **Force Resolve**. |
+| The MAX Mediation Debugger does not list Velocity Ads | This is expected: the Mediation Debugger does not support custom SDK networks. Check `NetworkName` in the MAX ad loaded callback instead. |
+| MAX never loads an ad from Velocity Ads | Check the adapter class names, the App ID and the Placement ID in the dashboard. On Android, check that `io.velocity:max-mediation` appears in `Assets/Plugins/Android/mainTemplate.gradle` after **Force Resolve**. |
 
 ## License
 
