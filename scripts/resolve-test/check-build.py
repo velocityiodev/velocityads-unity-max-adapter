@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Checks the output of a resolve-test build against the package's dependencies file.
 
-    check-build.py android <package-dir> <apk> <adapter-class>
+    check-build.py android <package-dir> <unity-project-dir> <apk> <adapter-class> [<older-version>]
     check-build.py ios <package-dir> <xcode-project-dir>
     check-build.py ios-app <app-bundle>
 
-android:  the APK contains the adapter class and the Velocity Ads SDK.
+android:  mainTemplate.gradle declares the adapter once, at the pinned version; the APK contains the
+          adapter class at that version and the Velocity Ads SDK. With <older-version> (after an
+          update), the APK no longer contains the older adapter version.
 ios:      the Xcode project references the adapter's Swift package at the pinned version, links
           with -ObjC, and Info.plist lists every Velocity ad network ID exactly once.
 ios-app:  the built app embeds the Velocity Ads SDK framework and its player.
@@ -31,14 +33,24 @@ def check(condition, message):
         errors.append(message)
 
 
-def dependencies(package_dir):
+def dependencies_root(package_dir):
     files = list(Path(package_dir, "Editor").glob("*Dependencies.xml"))
     if len(files) != 1:
         sys.exit(f"❌ expected one *Dependencies.xml in {package_dir}/Editor, found {len(files)}")
-    root = ET.parse(files[0]).getroot()
-    swift = root.find("./remoteSwiftPackages/remoteSwiftPackage")
+    return ET.parse(files[0]).getroot()
+
+
+def dependencies(package_dir):
+    swift = dependencies_root(package_dir).find("./remoteSwiftPackages/remoteSwiftPackage")
     product = swift.find("swiftPackage")
     return swift.get("url"), swift.get("version"), product.get("name")
+
+
+def android_spec(package_dir):
+    """io.velocity:gma-mediation:[0.14.0.0] -> ("io.velocity:gma-mediation", "0.14.0.0")"""
+    spec = dependencies_root(package_dir).find("./androidPackages/androidPackage").get("spec")
+    artifact, version = spec.rsplit(":", 1)
+    return artifact, version.strip("[]")
 
 
 def ad_network_ids(package_dir):
@@ -58,11 +70,21 @@ def descriptor(class_name):
     return ("L" + class_name.replace(".", "/") + ";").encode()
 
 
-def check_android(package_dir, apk, adapter_class):
+def check_android(package_dir, project_dir, apk, adapter_class, older_version=None):
+    artifact, version = android_spec(package_dir)
+    template = Path(project_dir, "Assets", "Plugins", "Android", "mainTemplate.gradle")
+    lines = [l.strip() for l in template.read_text().splitlines() if artifact + ":" in l] if template.exists() else []
+    check(len(lines) == 1 and f"{artifact}:[{version}]" in lines[0],
+          f"mainTemplate.gradle declares {artifact}:[{version}] once (found {lines})")
+
     with zipfile.ZipFile(apk) as z:
         dex = b"".join(z.read(n) for n in z.namelist() if re.fullmatch(r"classes\d*\.dex", n))
     check(dex, f"{apk} contains dex files")
     check(descriptor(adapter_class) in dex, f"the APK contains the adapter class {adapter_class}")
+    # The native adapter reports its version as a string constant.
+    check(version.encode() in dex, f"the APK contains adapter version {version}")
+    if older_version:
+        check(older_version.encode() not in dex, f"the APK no longer contains adapter version {older_version}")
     check(descriptor(SDK_CLASS) in dex, f"the APK contains the Velocity Ads SDK ({SDK_CLASS})")
 
 
@@ -109,7 +131,7 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     command, args = sys.argv[1], sys.argv[2:]
-    if command == "android" and len(args) == 3:
+    if command == "android" and len(args) in (4, 5):
         check_android(*args)
     elif command == "ios" and len(args) == 2:
         check_ios(*args)
