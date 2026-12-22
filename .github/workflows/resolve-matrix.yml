@@ -188,7 +188,31 @@ jobs:
       # without an interactive two-factor prompt. On GitHub-hosted runners the action keeps the
       # license activated after the job, because every Linux (or macOS) runner shares one machine
       # identity with Unity, and returning it would revoke it for the jobs still running.
+      #
+      # Unity limits how often one account signs in, and every job signs in. The jobs take turns, and
+      # a job that still hits the limit waits and tries once more.
+      - name: Wait for this job's turn to sign in
+        env:
+          JOB_INDEX: ${{ strategy.job-index }}
+        run: sleep $((JOB_INDEX * 20))
+
       - name: Activate the Unity license
+        id: license
+        continue-on-error: true
+        uses: buildalon/activate-unity-license@b240f8434b2133b880284bcbfcf036e9517a3a97 # v3.0.8
+        with:
+          license: personal
+          username: ${{ secrets.UNITY_EMAIL }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+
+      - name: Wait before a second sign-in
+        if: steps.license.outcome == 'failure'
+        env:
+          JOB_INDEX: ${{ strategy.job-index }}
+        run: sleep $((300 + JOB_INDEX * 20))
+
+      - name: Activate the Unity license (second attempt)
+        if: steps.license.outcome == 'failure'
         uses: buildalon/activate-unity-license@b240f8434b2133b880284bcbfcf036e9517a3a97 # v3.0.8
         with:
           license: personal
