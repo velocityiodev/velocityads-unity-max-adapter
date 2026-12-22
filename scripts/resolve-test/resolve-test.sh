@@ -490,8 +490,9 @@ if [ "$PLATFORM" = android ]; then
     echo "  updating to this version"
   fi
   install_and_build "$CURRENT" current
-  # After an update, the older native adapter must be gone from the template and from the APK.
-  $CHECK android "$PACKAGE_DIR" "$PROJECT" "$OUT" "$ANDROID_ADAPTER_CLASS" ${PREVIOUS:+"$UPGRADE_FROM"}
+  # After an update, the older native adapter must be gone from the template and from the APK
+  # (unless both versions pin the same one).
+  $CHECK android "$PACKAGE_DIR" "$PROJECT" "$OUT" "$ANDROID_ADAPTER_CLASS" ${PREVIOUS:+"$PREVIOUS/Assets/$PACKAGE_NAME"}
   echo "✅ $LABEL passed"
   exit 0
 fi

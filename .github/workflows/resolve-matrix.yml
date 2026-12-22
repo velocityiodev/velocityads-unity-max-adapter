@@ -34,8 +34,8 @@ env:
       {"platform": "android", "hosts": "max", "channel": "unitypackage", "editor": true, "update": true, "variant": "Editor window · update", "slug": "editor-update"},
       {"platform": "android", "hosts": "max", "channel": "git", "editor": true, "variant": "Editor window", "slug": "editor"}
     ]
-  # The version update jobs start from: the newest release tag older than this version, or this
-  # version of the native adapters when the repo has no such tag yet.
+  # The version update jobs start from: the newest release tag older than this package version, or
+  # this version of the native adapters when the repo has no such tag yet.
   UPDATE_FROM_FALLBACK: 0.13.0.0
 
 on:
@@ -52,7 +52,7 @@ on:
   workflow_dispatch:
     inputs:
       host_plugins:
-        description: 'Host plugin versions: "minimum" (the versions the README supports) or "latest"'
+        description: 'Host plugin versions: "minimum" (the oldest versions tested) or "latest"'
         type: choice
         options: [minimum, latest]
         default: latest
@@ -67,6 +67,12 @@ on:
         description: 'Commit to test'
         type: string
         required: true
+    # Not required here, so that Setup can report missing ones with its own message.
+    secrets:
+      UNITY_EMAIL:
+        required: false
+      UNITY_PASSWORD:
+        required: false
 
 concurrency:
   # A fixed prefix: when the release workflow calls this one, github.workflow is the caller's name,
@@ -116,7 +122,11 @@ jobs:
             echo "unity_version=${UNITY_VERSION_INPUT:-6000.3.30f1}"
           } >> "$GITHUB_OUTPUT"
           if [ -d "Assets/${PACKAGE_NAME}" ]; then
-            current=$(grep -ho 'mediation:\[[0-9.]*\]' Assets/"${PACKAGE_NAME}"/Editor/*Dependencies.xml | tr -d '[]' | cut -d: -f2)
+            # The Unity package version, which release tags use, decoded from package.json (140000.0.0 is
+            # 0.14.0.0). Its 4th segment can differ from the native adapters'.
+            encoded=$(jq -r .version "Assets/${PACKAGE_NAME}/package.json")
+            n=${encoded%%.*}
+            current="$((n / 1000000)).$((n / 10000 % 100)).$((n / 100 % 100)).$((n % 100))"
             update_from=$(git ls-remote --tags --refs origin | sed 's#.*refs/tags/##' | python3 -I -c '
           import re, sys
           v = lambda t: [int(x) for x in t.split(".")]
@@ -129,7 +139,7 @@ jobs:
           if [ "$EVENT" = schedule ] || [ "$HOST_PLUGINS" = latest ]; then
             printf 'max_plugin=latest\ngma_plugin=latest\nunity_edm=latest\n' >> "$GITHUB_OUTPUT"
           else
-            # The minimum versions in the README's Requirements table.
+            # The oldest versions tested. The AppLovin MAX one is the minimum in the README's Requirements table.
             printf 'max_plugin=9.7.1\ngma_plugin=11.7.0\nunity_edm=\n' >> "$GITHUB_OUTPUT"
           fi
           # The release tooling can land before the first package version; there is nothing to test until it exists.
@@ -184,10 +194,9 @@ jobs:
           unity-version: ${{ needs.setup.outputs.unity_version }}
           build-targets: ${{ matrix.platform == 'ios' && 'iOS' || 'Android' }}
 
-      # A Unity Personal license, signed in with a dedicated CI account. The account must sign in
-      # without an interactive two-factor prompt. On GitHub-hosted runners the action keeps the
-      # license activated after the job, because every Linux (or macOS) runner shares one machine
-      # identity with Unity, and returning it would revoke it for the jobs still running.
+      # On GitHub-hosted runners the action keeps the license activated after the job, because every
+      # Linux (or macOS) runner shares one machine identity with Unity, and returning it would revoke
+      # it for the jobs still running.
       #
       # Unity limits how often one account signs in, and every job signs in. The jobs take turns, and
       # a job that still hits the limit waits and tries once more.

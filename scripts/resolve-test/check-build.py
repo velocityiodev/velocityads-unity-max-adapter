@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Checks the output of a resolve-test build against the package's dependencies file.
 
-    check-build.py android <package-dir> <unity-project-dir> <apk> <adapter-class> [<older-version>]
+    check-build.py android <package-dir> <unity-project-dir> <apk> <adapter-class> [<older-package-dir>]
     check-build.py ios <package-dir> <xcode-project-dir>
     check-build.py ios-app <app-bundle>
 
 android:  mainTemplate.gradle declares the adapter once, at the pinned version; the APK contains the
-          adapter class at that version and the Velocity Ads SDK. With <older-version> (after an
-          update), the APK no longer contains the older adapter version.
+          adapter class at that version and the Velocity Ads SDK. With <older-package-dir> (after an
+          update), the APK no longer contains the adapter version that the older package pins, unless
+          both packages pin the same one.
 ios:      the Xcode project references the adapter's Swift package at the pinned version, links
           with -ObjC, and Info.plist lists every Velocity ad network ID exactly once.
 ios-app:  the built app embeds the Velocity Ads SDK framework and its player.
@@ -47,7 +48,7 @@ def dependencies(package_dir):
 
 
 def android_spec(package_dir):
-    """io.velocity:gma-mediation:[0.14.0.0] -> ("io.velocity:gma-mediation", "0.14.0.0")"""
+    """io.velocity:max-mediation:[0.14.0.0] -> ("io.velocity:max-mediation", "0.14.0.0")"""
     spec = dependencies_root(package_dir).find("./androidPackages/androidPackage").get("spec")
     artifact, version = spec.rsplit(":", 1)
     return artifact, version.strip("[]")
@@ -70,7 +71,7 @@ def descriptor(class_name):
     return ("L" + class_name.replace(".", "/") + ";").encode()
 
 
-def check_android(package_dir, project_dir, apk, adapter_class, older_version=None):
+def check_android(package_dir, project_dir, apk, adapter_class, older_package_dir=None):
     artifact, version = android_spec(package_dir)
     template = Path(project_dir, "Assets", "Plugins", "Android", "mainTemplate.gradle")
     lines = [l.strip() for l in template.read_text().splitlines() if artifact + ":" in l] if template.exists() else []
@@ -83,7 +84,8 @@ def check_android(package_dir, project_dir, apk, adapter_class, older_version=No
     check(descriptor(adapter_class) in dex, f"the APK contains the adapter class {adapter_class}")
     # The native adapter reports its version as a string constant.
     check(version.encode() in dex, f"the APK contains adapter version {version}")
-    if older_version:
+    older_version = android_spec(older_package_dir)[1] if older_package_dir else version
+    if older_version != version:
         check(older_version.encode() not in dex, f"the APK no longer contains adapter version {older_version}")
     check(descriptor(SDK_CLASS) in dex, f"the APK contains the Velocity Ads SDK ({SDK_CLASS})")
 

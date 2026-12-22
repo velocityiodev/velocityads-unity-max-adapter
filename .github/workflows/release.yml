@@ -159,7 +159,10 @@ jobs:
     uses: ./.github/workflows/resolve-matrix.yml
     with:
       ref: ${{ github.sha }}
-    secrets: inherit
+    # Only what the matrix needs: it runs third-party plugins and their Editor scripts.
+    secrets:
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
 
   # ---------------------------------------------------------------------------
   # Job 4: Tag and GitHub Release

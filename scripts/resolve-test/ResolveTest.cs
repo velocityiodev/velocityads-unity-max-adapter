@@ -32,7 +32,7 @@
 //   RESOLVE_PLATFORM    android or ios
 //   RESOLVE_INSTALL_UNITYPACKAGE, RESOLVE_INSTALL_GIT   what to install (one of them)
 //   RESOLVE_DEPS_FILE   the package's dependencies file as Unity sees it (Assets/... or Packages/...)
-//   RESOLVE_EXPECT_SPEC the line the resolver must write, such as io.velocity:gma-mediation:[0.14.0.0]
+//   RESOLVE_EXPECT_SPEC the line the resolver must write, such as io.velocity:max-mediation:[0.14.0.0]
 using System;
 using System.IO;
 using System.Linq;
@@ -317,7 +317,6 @@ public static class ResolveTest
         return false;
     }
 
-    // The Velocity adapter lines in mainTemplate.gradle: true when there is exactly one, the expected one.
     // Google's EDM4U draws its dialogs with IMGUI, which has no button to send an event to. This does what
     // DialogWindow.RenderOptionButtons does on a click, with the option the dialog proposes.
     private static void AnswerEdm4uDialog(EditorWindow window)
@@ -332,6 +331,7 @@ public static class ResolveTest
         window.Close();
     }
 
+    // The Velocity adapter lines in mainTemplate.gradle: true when there is exactly one, the expected one.
     private static bool TemplateDeclaresOnly(out string found)
     {
         var spec = Env("RESOLVE_EXPECT_SPEC");
