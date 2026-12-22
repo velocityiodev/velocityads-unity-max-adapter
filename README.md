@@ -55,6 +55,15 @@ Or add this line to `dependencies` in `Packages/manifest.json`:
 "io.velocity.ads.max-adapter": "https://github.com/velocityiodev/velocityads-unity-max-adapter.git?path=Assets/VelocityAdsMaxAdapter#0.14.0.0"
 ```
 
+### Updating
+
+Update the package the way you installed it:
+
+- `.unitypackage`: import the new version's `.unitypackage`. It replaces the files under `Assets/VelocityAdsMaxAdapter/`.
+- Git URL: change the version after `#` in the `io.velocity.ads.max-adapter` line of `Packages/manifest.json`.
+
+Then build as usual. On iOS you can export with **Append** over a project exported with an earlier version: the package sets the adapter's Swift package in the Xcode project to the new version.
+
 ### Android setup
 
 1. In **Project Settings > Player > Android > Publishing Settings**, turn on **Custom Main Gradle Template** and **Custom Gradle Properties Template**. The resolver enables Jetifier in the properties template, and resolution fails without it.
@@ -73,6 +82,7 @@ If the project also uses the Google Mobile Ads plugin, Unity's External Dependen
 When you build for iOS, the package does the following:
 
 - It adds the Velocity Ads MAX adapter's Swift package to the app target, at the exact version that the Unity package pins.
+- On an **Append** export over an earlier export, it sets every reference to the adapter's Swift package to the pinned version. The External Dependency Manager adds the package again on each export and leaves the older reference, and Xcode cannot resolve two versions of one package.
 - It adds Velocity's ad network IDs to `Info.plist`, under `SKAdNetworkItems` and `AdNetworkIdentifiers`. IDs that are already there are kept and not added twice. See [SKAdNetwork](https://docs.velocity.io/ios/skadnetwork).
 - It stops the build with a message if the Xcode project does not reference the adapter, for example because Swift Package Manager Integration is off.
 
