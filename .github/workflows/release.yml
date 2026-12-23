@@ -128,6 +128,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Check the release account
         env:
@@ -147,6 +148,27 @@ jobs:
             [ "$DRY_RUN" = "true" ] || exit 1
             echo "::warning::The pull request is not ready, so a real run would stop here."
           fi
+
+      # The release account cannot push or merge changes to workflow files. A dry run only warns,
+      # so that a workflow change can still be tried from a release branch.
+      - name: Check that the release leaves the workflows alone
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin main
+          CHANGED=$(git diff --name-only FETCH_HEAD...HEAD -- .github/workflows)
+          if [ -z "$CHANGED" ]; then
+            echo "✅ No workflow file differs from main"
+            exit 0
+          fi
+          echo "$CHANGED"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "::warning::This branch changes workflow files, so a real run would stop here."
+            exit 0
+          fi
+          echo "❌ A release branch must not change workflow files. Merge those changes to main in their own pull request first."
+          exit 1
 
   # ---------------------------------------------------------------------------
   # Job 3: Pack the .unitypackage
@@ -218,8 +240,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-          # The release account pushes the tag.
-          token: ${{ secrets.VELOCITY_MOBILE_RELEASE_PAT }}
+          # Only the tag push gets the release account's token.
+          persist-credentials: false
 
       # Again, because the review can change while the matrix runs.
       - name: Check the pull request
@@ -288,6 +310,7 @@ jobs:
           GPG_TAGGER_EMAIL: ${{ secrets.GPG_TAGGER_EMAIL }}
           GPG_SIGNING_KEY_ID: ${{ secrets.GPG_SIGNING_KEY_ID }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          RELEASE_TOKEN: ${{ secrets.VELOCITY_MOBILE_RELEASE_PAT }}
         run: |
           set -euo pipefail
           # Wrap gpg so every git-invoked gpg call passes the passphrase non-interactively.
@@ -312,7 +335,7 @@ jobs:
             echo "⚠️ Tag $VERSION already exists at $GITHUB_SHA — reusing it"
           else
             git tag -s "$VERSION" -m "$VERSION"
-            git push origin "$VERSION"
+            git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$VERSION"
             echo "✅ Pushed tag $VERSION"
           fi
 

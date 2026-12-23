@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that the release account can publish, and that GitHub will show the tag it signs as Verified:
-# the signing key has to be on the account, and the tagger email has to be a verified email of it.
+# Checks that the release account can publish to the repository, and that GitHub will show a tag
+# it signs as Verified.
 #
 #   scripts/check-release-account.sh <owner/repo>
 #
@@ -20,24 +20,24 @@ if [ "$(gh api "repos/$REPO" --jq '.permissions.push')" != "true" ]; then
 fi
 echo "✅ $LOGIN can write to $REPO"
 
-# GitHub lists 16-digit key IDs. The secret may hold a full fingerprint, a 0x prefix or a trailing "!".
+# Compare by long key ID.
 KEY=$(tr -d ' !\n' <<<"$GPG_SIGNING_KEY_ID" | tr '[:lower:]' '[:upper:]')
 KEY="${KEY#0X}"
 if [ "${#KEY}" -lt 16 ]; then
-  echo "❌ GPG_SIGNING_KEY_ID must be a long key ID (16 digits) or a fingerprint"
+  echo "❌ The signing key ID is not valid"
   exit 1
 fi
 KEY="${KEY: -16}"
 
-# Signing with a primary key's ID uses one of its signing subkeys, so match the whole key.
+# A key matches through its primary key or any of its subkeys.
 MATCH=$(gh api "users/$LOGIN/gpg_keys" --paginate | jq -s --arg key "$KEY" \
   'add | map(select(.revoked | not) | select(([.key_id] + [.subkeys[].key_id]) | index($key)))')
 if [ "$(jq length <<<"$MATCH")" = 0 ]; then
-  echo "❌ The signing key is not on the GitHub account $LOGIN, so the tag would show as Unverified"
+  echo "❌ GitHub would show the tag as Unverified: the signing key is not on the account $LOGIN"
   exit 1
 fi
 if [ "$(jq --arg email "$GPG_TAGGER_EMAIL" 'any(.[].emails[]; .verified and (.email | ascii_downcase) == ($email | ascii_downcase))' <<<"$MATCH")" != "true" ]; then
-  echo "❌ GPG_TAGGER_EMAIL is not a verified email of $LOGIN on the signing key, so the tag would show as Unverified"
+  echo "❌ GitHub would show the tag as Unverified: the tagger email is not verified for that key on $LOGIN"
   exit 1
 fi
 echo "✅ GitHub will show tags signed by $LOGIN as Verified"

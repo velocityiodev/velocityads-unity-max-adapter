@@ -35,6 +35,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      - name: Lint and test the release scripts
+        run: |
+          set -euo pipefail
+          shellcheck scripts/*.sh
+          scripts/check-release.test.sh
+
       # The release tooling can land before the first package version; skip the package checks until it exists.
       # Once the package has landed (CHANGELOG.md exists), a missing package folder is an error, not a skip.
       - name: Find the package
