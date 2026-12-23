@@ -55,10 +55,12 @@ Assets/VelocityAdsMaxAdapter/                 # the package; same tree for both 
     └── VelocityAds.MaxAdapter.Editor.asmdef  # Editor-only assembly
 scripts/pack-unitypackage.sh                  # builds the .unitypackage; --check validates .meta files
 scripts/check-versions.py                     # checks that every version in the repo agrees
+scripts/check-release-*.sh                    # release.yml: is the PR approved, can the account publish
+scripts/check-release.test.sh                 # tests for the two scripts above; tests.yml runs it
 scripts/resolve-test/                         # builds clean Unity projects with the package and checks them
 .github/workflows/tests.yml                   # static checks on PRs
 .github/workflows/resolve-matrix.yml          # runs scripts/resolve-test on PRs, weekly and before a release
-.github/workflows/release.yml                 # validate → pack + resolve matrix → tag + GitHub Release
+.github/workflows/release.yml                 # validate → pack + resolve matrix → tag + GitHub Release → merge the release PR
 ```
 
 ---
@@ -92,6 +94,7 @@ A version bump touches `package.json` (version), `VelocityAdsMaxDependencies.xml
 ```bash
 scripts/pack-unitypackage.sh --check                  # .meta files
 scripts/pack-unitypackage.sh build/test.unitypackage  # pack
+scripts/check-release.test.sh                         # release script tests
 ```
 
 CI builds clean Unity projects with this package (`.github/workflows/resolve-matrix.yml`): it resolves the native dependencies on Android and iOS, builds, and on iOS launches the app in the Simulator. To run one job locally:
